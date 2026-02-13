@@ -11,12 +11,14 @@ import re
 from datetime import datetime
 from urllib.parse import urlparse
 from scraper import scrape_product_json
+from woocommerce import WooClient, create_variable_product, create_variations
+from config import LOG_LEVEL, WC_BASE_URL, WC_CONSUMER_KEY, WC_CONSUMER_SECRET
 
 # ------------------------------------------------------------------------------------------------------------
 # LOGS
 # ------------------------------------------------------------------------------------------------------------
 def setup_logs():
-    level = logging.INFO
+    level = LOG_LEVEL if LOG_LEVEL else "INFO"
     logging.basicConfig(
         level=level,
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -79,6 +81,15 @@ def is_category_url(url: str) -> bool:
     return True
 
 # ------------------------------------------------------------------------------------------------------------
+# WOO COMMERCE
+# ------------------------------------------------------------------------------------------------------------
+# Assure que la configuration WooCommerce est présente
+def ensure_woo_config():
+    if not (WC_BASE_URL and WC_CONSUMER_KEY and WC_CONSUMER_SECRET):
+        raise SystemExit(
+            "Config Woo manquante. Vérifie WC_BASE_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET dans .env"
+        )
+# ------------------------------------------------------------------------------------------------------------
 # FONCTIONS PRINCIPALES
 # ------------------------------------------------------------------------------------------------------------
 def main():
@@ -87,9 +98,17 @@ def main():
     parser.add_argument("url", help="URL produit ou catégorie vitahabitat.fr")
     parser.add_argument("--max-pages", type=int, default=10, help="Pagination max pour catégorie")
     parser.add_argument("--max-products", type=int, default=None, help="Limiter le nombre de produits à scraper")
+    parser.add_argument("--import-woo", action="store_true", help="Crée le produit dans WooCommerce")
     args = parser.parse_args()
 
+    if args.import_woo:
+        ensure_woo_config()
+        wc = WooClient(WC_BASE_URL, WC_CONSUMER_KEY, WC_CONSUMER_SECRET)
+    else:
+        wc = None
+
     all_products = []
+    created_woo = []
 
     try:
         if is_category_url(args.url):
@@ -139,6 +158,13 @@ def main():
             nb_variations = len(sp.get("variations", []))
             logger.info("OK: %s (%d variations)", titre, nb_variations)
 
+            if args.import_woo and wc:
+                product_id, attr_map = create_variable_product(wc, sp)
+                var_ids = create_variations(wc, product_id, sp, attr_map)
+                created_woo.append(
+                    {"url_source": args.url, "product_id": product_id, "variations_created": len(var_ids)}
+                )
+
     except Exception:
         logger.exception("Erreur globale durant l'exécution.")
         raise
@@ -147,8 +173,8 @@ def main():
         "nombre_produits": len(all_products),
         "source": args.url,
         "produits": all_products,
+        "woo_created": created_woo,
     }
-
     json_output = json.dumps(result, ensure_ascii=False, indent=2)
 
     # Gestion automatique de la sortie
