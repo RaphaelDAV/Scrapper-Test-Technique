@@ -41,7 +41,7 @@ python main.py "URL_PRODUIT ou URL_CATALOGUE_PRODUIT"
 **Import WooCommerce (si configuré) :**
 
 ```bash
-python main.py "URL_PRODUIT" --import-woo
+python main.py "URL_PRODUIT ou URL_CATALOGUE_PRODUIT" --import-woo
 ```
 
 ## Important
