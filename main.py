@@ -1,0 +1,165 @@
+#---------------------------------------------------------------
+# main.py
+# Dernière modification: 13-02-2026
+#---------------------------------------------------------------
+
+import argparse
+import json
+import logging
+import re
+from urllib.parse import urlparse
+from scraper import scrape_product_json
+
+# ------------------------------------------------------------------------------------------------------------
+# LOGS
+# ------------------------------------------------------------------------------------------------------------
+def setup_logs():
+    level = logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    )
+    return logging.getLogger("main")
+logger = setup_logs()
+
+# ------------------------------------------------------------------------------------------------------------
+# UTILITAIRES
+# ------------------------------------------------------------------------------------------------------------
+
+# Transforme un prduit scrapé en dictionnaire prêt pour l'export JSON (sp = ScrapedProduct ou dictionnaire)
+def product_to_dict(sp) -> dict:
+
+    # Si c'est un dict en JSON
+    if isinstance(sp, dict):
+        return {
+            "titre": sp.get("title") or sp.get("titre") or "",
+            "description": sp.get("description_html") or sp.get("description") or "",
+            "description_courte": sp.get("short_description_html") or sp.get("description_courte") or "",
+            "images": sp.get("images", []),
+            "attributs": sp.get("attributes") or sp.get("attributs") or {},
+            "variations": sp.get("variations", []), 
+            "debug_json_candidates_count": sp.get("candidates_count"),
+        }
+
+    # Si c'est un objet ScrapedProduct
+    return {
+        "titre": sp.title,
+        "description": sp.description_html,
+        "description_courte": sp.short_description_html,
+        "images": sp.images,
+        "attributs": sp.attributes,
+        "variations": [
+            {
+                "puissance": v.puissance,
+                "prix": v.price,
+                "sku_suggestion": v.sku_hint,
+                "en_stock": getattr(v, "in_stock", True),
+                "quantite_stock": getattr(v, "stock_qty", None),
+            }
+            for v in sp.variations
+        ],
+    }
+
+# Détermine si une URL est une catégorie ou un produit
+# Catégorie: ne finit pas par .html et ne contient pas le pattern /{categorie}/{id}-{slug}
+# Produit: finit par .html ou contient le pattern /{categorie}/{id}-{slug}
+def is_category_url(url: str) -> bool:
+    path = urlparse(url).path or ""
+
+    # Produit: page .html
+    if path.endswith(".html"):
+        return False
+
+    # Produit: pattern /{categorie}/{id}-{slug}
+    if re.search(r"/[a-z0-9-]+/\d{5,}-", path, re.I):
+        return False
+
+    return True
+
+# ------------------------------------------------------------------------------------------------------------
+# FONCTIONS PRINCIPALES
+# ------------------------------------------------------------------------------------------------------------
+def main():
+    # Arguments en ligne de commande
+    parser = argparse.ArgumentParser(description="Scraper Vitahabitat - Export JSON")
+    parser.add_argument("url", help="URL produit ou catégorie vitahabitat.fr")
+    parser.add_argument("--max-pages", type=int, default=10, help="Pagination max pour catégorie")
+    parser.add_argument("--max-products", type=int, default=None, help="Limiter le nombre de produits à scraper")
+    parser.add_argument("-o", "--output", help="Fichier de sortie JSON (optionnel, sinon affichage en console)")
+    args = parser.parse_args()
+
+    all_products = []
+
+    try:
+        if is_category_url(args.url):
+            # Scraper une catégorie
+            product_links = scrape_product_json(args.url, max_pages=args.max_pages)
+            logger.info("Trouvé %s produits dans la catégorie.", len(product_links))
+
+            # Limiter si demandé
+            if args.max_products is not None:
+                product_links = product_links[: max(0, args.max_products)]
+                logger.info("Limitation à %s produits.", len(product_links))
+
+            for i, item in enumerate(product_links, 1):
+                url = item.get("url")
+                if not url:
+                    logger.warning("Item sans URL, ignoré: %s", item)
+                    continue
+
+                try:
+                    logger.info("[%d/%d] Scraping: %s", i, len(product_links), url)
+                    sp = scrape_product_json(url)
+
+                    product_data = product_to_dict(sp)
+                    product_data["url_source"] = url
+
+                    all_products.append(product_data)
+                    
+                    titre = sp.get("title") or sp.get("titre") or "Produit"
+                    nb_variations = len(sp.get("variations", []))
+                    logger.info("OK: %s (%d variations)", titre, nb_variations)
+
+                except Exception as e:
+                    logger.error("Erreur produit %s: %s", url, str(e))
+                    continue
+
+        else:
+            # Scraper un seul produit
+            logger.info("Scraping produit unique: %s", args.url)
+            sp = scrape_product_json(args.url)
+
+            product_data = product_to_dict(sp)
+            product_data["url_source"] = args.url
+
+            all_products.append(product_data)
+            
+            titre = sp.get("title") or sp.get("titre") or "Produit"
+            nb_variations = len(sp.get("variations", []))
+            logger.info("OK: %s (%d variations)", titre, nb_variations)
+
+    except Exception:
+        logger.exception("Erreur globale durant l'exécution.")
+        raise
+
+    result = {
+        "nombre_produits": len(all_products),
+        "source": args.url,
+        "produits": all_products,
+    }
+
+    json_output = json.dumps(result, ensure_ascii=False, indent=2)
+
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(json_output)
+        logger.info("Résultats sauvegardés dans: %s", args.output)
+    else:
+        print("\n" + "=" * 80)
+        print("RÉSULTAT JSON")
+        print("=" * 80 + "\n")
+        print(json_output)
+
+
+if __name__ == "__main__":
+    main()
