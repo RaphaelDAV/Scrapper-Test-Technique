@@ -6,7 +6,9 @@
 import argparse
 import json
 import logging
+import os
 import re
+from datetime import datetime
 from urllib.parse import urlparse
 from scraper import scrape_product_json
 
@@ -85,7 +87,6 @@ def main():
     parser.add_argument("url", help="URL produit ou catégorie vitahabitat.fr")
     parser.add_argument("--max-pages", type=int, default=10, help="Pagination max pour catégorie")
     parser.add_argument("--max-products", type=int, default=None, help="Limiter le nombre de produits à scraper")
-    parser.add_argument("-o", "--output", help="Fichier de sortie JSON (optionnel, sinon affichage en console)")
     args = parser.parse_args()
 
     all_products = []
@@ -150,15 +151,19 @@ def main():
 
     json_output = json.dumps(result, ensure_ascii=False, indent=2)
 
-    if args.output:
-        with open(args.output, "w", encoding="utf-8") as f:
-            f.write(json_output)
-        logger.info("Résultats sauvegardés dans: %s", args.output)
-    else:
-        print("\n" + "=" * 80)
-        print("RÉSULTAT JSON")
-        print("=" * 80 + "\n")
-        print(json_output)
+    # Gestion automatique de la sortie
+    output_dir = "outputs"
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+
+    # Nom automatique: result_YYYY-MM-DD_HH-MM-SS.json
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    target_file = os.path.join(output_dir, f"result_{timestamp}.json")
+    
+    with open(target_file, "w", encoding="utf-8") as f:
+        f.write(json_output)
+    
+    logger.info("Résultats sauvegardés dans: %s", target_file)
 
 
 if __name__ == "__main__":
