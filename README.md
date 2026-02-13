@@ -24,6 +24,29 @@ Le script :
 - Requests
 - dotenv (pour récupérer les variables d'environnement)
 
+## Installation
+
+1. Créer un environnement virtuel :
+```bash
+python -m venv .venv
+```
+
+2. Activer l'environnement virtuel :
+```bash
+# Windows
+.venv\Scripts\activate
+```
+
+3. Installer les dépendances :
+```bash
+pip install -r requirements.txt
+```
+
+4. Installer les navigateurs Playwright :
+```bash
+playwright install
+```
+
 ## Utilisation
 
 Configurer le .env en copiant .env.example et en le renommant .env
